@@ -112,9 +112,12 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
 
 def init_db(db_path: Path | None = None) -> None:
     """Create OAuth tables if they don't already exist."""
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         conn.executescript(_SCHEMA)
         conn.commit()
+    finally:
+        conn.close()
 
 
 # ---- Clients -------------------------------------------------------------
@@ -122,7 +125,8 @@ def init_db(db_path: Path | None = None) -> None:
 
 def save_client(client: OAuthClient, *, db_path: Path | None = None) -> None:
     """Insert a new client. Raises sqlite3.IntegrityError if client_id exists."""
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         conn.execute(
             """
             INSERT INTO oauth_clients
@@ -143,14 +147,19 @@ def save_client(client: OAuthClient, *, db_path: Path | None = None) -> None:
             ),
         )
         conn.commit()
+    finally:
+        conn.close()
 
 
 def get_client(client_id: str, *, db_path: Path | None = None) -> OAuthClient | None:
     """Fetch a client by id, or None."""
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         row = conn.execute(
             "SELECT * FROM oauth_clients WHERE client_id = ?", (client_id,)
         ).fetchone()
+    finally:
+        conn.close()
     if row is None:
         return None
     return OAuthClient(
@@ -174,7 +183,8 @@ def generate_code() -> str:
 
 
 def save_authorization_code(code: AuthorizationCode, *, db_path: Path | None = None) -> None:
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         conn.execute(
             """
             INSERT INTO oauth_authorization_codes
@@ -195,6 +205,8 @@ def save_authorization_code(code: AuthorizationCode, *, db_path: Path | None = N
             ),
         )
         conn.commit()
+    finally:
+        conn.close()
 
 
 def consume_authorization_code(
@@ -207,7 +219,8 @@ def consume_authorization_code(
     concurrent second call will match zero rows.
     """
     now = int(time.time())
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         cur = conn.execute(
             """
             UPDATE oauth_authorization_codes
@@ -218,11 +231,14 @@ def consume_authorization_code(
         )
         if cur.rowcount == 0:
             conn.commit()
-            return None
-        row = conn.execute(
-            "SELECT * FROM oauth_authorization_codes WHERE code = ?", (code,)
-        ).fetchone()
-        conn.commit()
+            row = None
+        else:
+            row = conn.execute(
+                "SELECT * FROM oauth_authorization_codes WHERE code = ?", (code,)
+            ).fetchone()
+            conn.commit()
+    finally:
+        conn.close()
     if row is None:
         return None
     return AuthorizationCode(
@@ -255,7 +271,8 @@ def save_refresh_token(
     db_path: Path | None = None,
 ) -> None:
     """Persist a refresh token as a sha256 hash."""
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         conn.execute(
             """
             INSERT INTO oauth_refresh_tokens
@@ -272,15 +289,20 @@ def save_refresh_token(
             ),
         )
         conn.commit()
+    finally:
+        conn.close()
 
 
 def lookup_refresh_token(token: str, *, db_path: Path | None = None) -> dict | None:
     """Look up a refresh token by its hash. Returns dict or None if unknown/revoked/expired."""
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         row = conn.execute(
             "SELECT * FROM oauth_refresh_tokens WHERE token_hash = ?",
             (_hash_refresh(token),),
         ).fetchone()
+    finally:
+        conn.close()
     if row is None:
         return None
     if int(row["revoked"]) == 1 or int(row["expires_at"]) < int(time.time()):
@@ -295,9 +317,12 @@ def lookup_refresh_token(token: str, *, db_path: Path | None = None) -> dict | N
 
 def revoke_refresh_token(token: str, *, db_path: Path | None = None) -> None:
     """Mark a refresh token revoked (after use in rotation)."""
-    with _connect(db_path) as conn:
+    conn = _connect(db_path)
+    try:
         conn.execute(
             "UPDATE oauth_refresh_tokens SET revoked = 1 WHERE token_hash = ?",
             (_hash_refresh(token),),
         )
         conn.commit()
+    finally:
+        conn.close()

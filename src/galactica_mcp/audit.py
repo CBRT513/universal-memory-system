@@ -43,9 +43,12 @@ def init_db(db_path: Path | None = None) -> None:
     """Create the audit DB and table if they don't already exist."""
     path = db_path or config.AUDIT_DB_PATH
     _ensure_parent(path)
-    with sqlite3.connect(str(path)) as conn:
+    conn = sqlite3.connect(str(path))
+    try:
         conn.executescript(_SCHEMA)
         conn.commit()
+    finally:
+        conn.close()
 
 
 def hash_args(args: Any) -> str:
@@ -80,7 +83,8 @@ def record(
     path = db_path or config.AUDIT_DB_PATH
     scope_str = scope if isinstance(scope, str) else " ".join(scope)
     _ensure_parent(path)
-    with sqlite3.connect(str(path)) as conn:
+    conn = sqlite3.connect(str(path))
+    try:
         cur = conn.execute(
             """
             INSERT INTO mcp_audit_log
@@ -101,3 +105,5 @@ def record(
         )
         conn.commit()
         return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
