@@ -720,7 +720,11 @@ class UniversalMemoryService:
         
         with self._get_connection() as conn:
             # Build SQL query
-            conditions = ["status NOT IN ('deleted', 'superseded')"]
+            # 'archived' is a hidden state set by the hygiene bot
+            # (~/.ai-memory/tools/hygiene_report.py --apply): deduped entries
+            # with no semantic replacement. Excluded from search like
+            # 'superseded', but rows are never deleted.
+            conditions = ["status NOT IN ('deleted', 'superseded', 'archived')"]
             params = []
             
             if project:
